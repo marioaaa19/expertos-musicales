@@ -5019,6 +5019,7 @@ function getGameDayIdForDate(d) {
             bonusAwardedThisSong = false; 
             lastBonusTeamIdx = -1; 
             usableTokens = teamData.map(t => t.tokens);
+            guestVotes = {}; ultimoRevelado = null;
         }
 
         // Se queda solo con los resultados que más coinciden en título y artista (evita versiones de otros)
@@ -5511,7 +5512,7 @@ function getGameDayIdForDate(d) {
                 const nextTeamIdx = stealOrder[i];
                 if (usableTokens[nextTeamIdx] > 0) {
                     stealerSkipIndex = i + 1;
-                    updateSelectionUI(); broadcastState(); return;
+                    guestVotes = {}; renderInteractiveTimeline(); updateSelectionUI(); broadcastState(); return;
                 }
             }
 
@@ -6477,7 +6478,7 @@ function getGameDayIdForDate(d) {
             createTokenParticleAnimation(teamIdx);
             modToken(teamIdx, 1); 
             bonusAwardedThisSong = true; 
-            lastBonusTeamIdx = teamIdx; renderTokenPanel(); /* broadcastState(); */ 
+            lastBonusTeamIdx = teamIdx; renderTokenPanel(); broadcastState(); 
         }
         function undoBonus() { if(isGuest) return; if(!bonusAwardedThisSong || lastBonusTeamIdx === -1) return; modToken(lastBonusTeamIdx, -1); bonusAwardedThisSong = false; lastBonusTeamIdx = -1; renderTokenPanel(); broadcastState(); }
         function nextTurn() { 
@@ -6656,7 +6657,8 @@ function getGameDayIdForDate(d) {
                         const connectionEntry = connections.find(entry => entry.peerConnection.peer === peerConnection.peer);
                         if (connectionEntry && connectionEntry.profile) {
                             const actingTeam = getActingTeam();
-                            if (connectionEntry.profile.teamIndex === actingTeam) {
+                            const rondaAbierta = document.getElementById('timeline-container').style.display === 'block' && document.getElementById('info-panel').style.display !== 'block';
+                            if (rondaAbierta && connectionEntry.profile.teamIndex === actingTeam) {
                                 const { slotValue } = data;
                                 const peerId = peerConnection.peer;
                                 let existingVoteSlot = null;
@@ -6702,6 +6704,7 @@ function getGameDayIdForDate(d) {
                     if (!connectionEntry) return; // Do nothing if already handled by kickPlayer.
                     const playerName = connectionEntry && connectionEntry.profile ? connectionEntry.profile.name : t('anonymousPlayer');
                     connections = connections.filter(entry => entry.peerConnection.peer !== peerConnection.peer);
+                    quitarVotos(peerConnection.peer);
                     const leaveMsg = { type: 'chat', payload: { type: 'system', subType: 'leave', text: t('playerLeft').replace('{name}', playerName) } };
                     displayChatMessage(leaveMsg.payload);
                     playSFX('leave');
@@ -6774,9 +6777,20 @@ function getGameDayIdForDate(d) {
                 initialTimelineSlots: initialTimelineSlots
             };
         }
+        let ultimoRevelado = null;
+        function quitarVotos(peerId) {
+            for (const slot in guestVotes) {
+                guestVotes[slot] = guestVotes[slot].filter(v => v.peerId !== peerId);
+                if (!guestVotes[slot].length) delete guestVotes[slot];
+            }
+            if (document.getElementById('info-panel').style.display !== 'block' && document.getElementById('timeline-container').style.display === 'block') renderInteractiveTimeline();
+            broadcastState();
+        }
         function broadcastState(extraPayload = {}) { 
             if(!isHost) return;
             const fullState = getFullGameState();
+            if (extraPayload.isRevealing) ultimoRevelado = extraPayload;
+            else if (ultimoRevelado) extraPayload = { ...ultimoRevelado, ...extraPayload };
             connections.forEach(entry => { if(entry.peerConnection.open) entry.peerConnection.send({ type: 'full_state_update', payload: {...fullState, ...extraPayload} }); });
         }
 
@@ -7044,6 +7058,7 @@ function getGameDayIdForDate(d) {
             guestVotes = newState.guestVotes || {};
             teamData = newState.teamData; currentTeam = newState.currentTeam; currentSong = newState.currentSong; targetScore = newState.targetScore || 10; numTeams = newState.teamData.length; if(newState.initRangeStart) initRangeStart = newState.initRangeStart;
              const tw = document.getElementById('timelines-wrapper'); if (tw.children.length !== teamData.length) { tw.innerHTML = ""; teamData.forEach((tData, i) => { const tl = document.createElement('div'); tl.className = 'team-timeline'; const label = document.createElement('div'); label.className = 'team-label-container'; label.style.backgroundColor = tData.color; if(isColorLight(tData.color)) { label.style.color='black'; label.style.border='1px solid #999'; } else { label.style.color = 'white'; } label.innerHTML = `<div class="team-label-name">${tData.name}</div><div class="team-token-count">🟡 <span id="token-cnt-${i}">0</span></div><div class="team-label-score" id="tl-score-${i}">0/${targetScore}</div>`; const sc = document.createElement('div'); sc.className = 'timeline-container-scroll'; sc.id = `tl-scroll-${i}`; tl.appendChild(label); tl.appendChild(sc); tw.appendChild(tl); }); }
+            updateSummaryTimelines(); teamData.forEach((e, i) => { const el = document.getElementById(`token-cnt-${i}`); if (el) el.innerText = e.tokens; });
             document.getElementById('status-text').innerHTML = newState.statusText; 
             const infoP = document.getElementById('info-panel'); 
             infoP.style.display = newState.infoPanelDisplay;
@@ -7150,6 +7165,7 @@ function getGameDayIdForDate(d) {
 
             // 4. Manually update state immediately by removing the player
             connections.splice(connectionIndex, 1);
+            quitarVotos(peerId);
             updatePlayerCounter();
             renderChatPlayerList();
             calculateSongs();
@@ -7363,7 +7379,7 @@ document.getElementById('btn-undo-jugada').addEventListener('click', () => {
     f.fichas.forEach((n, i) => modToken(i, n - teamData[i].tokens));
     document.getElementById('status-text').innerHTML = f.estado;
     BOTONES_TURNO.forEach((id, i) => { const b = document.getElementById(id); [b.style.cssText, b.disabled, b.innerHTML] = f.botones[i]; });
-    renderInteractiveTimeline(); pintarDeshacer();
+    renderInteractiveTimeline(); pintarDeshacer(); broadcastState();
 });
 
 // ===== Guardar partida, continuar y cambiar canción =====
