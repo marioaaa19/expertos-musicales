@@ -5093,12 +5093,16 @@ function getGameDayIdForDate(d) {
         }
         // ===== Búsqueda de canciones (único punto que habla con el proveedor) =====
         let busquedaActual = 0;
-        function buscarCancion(consulta, alRecibir, alFallar) {
+        function buscarCancion(consulta, alRecibir, alFallar, ruta = '/search') {
             const id = ++busquedaActual;
             const nombre = 'itunesCb' + id;
             const s = document.createElement('script');
             const limpiar = () => { clearTimeout(espera); s.remove(); window[nombre] = () => {}; };
-            const fallar = () => { limpiar(); if (id === busquedaActual) alFallar(); };
+            const fallar = () => {
+                limpiar();
+                if (id !== busquedaActual) return;
+                if (ruta === '/search') buscarCancion(consulta, alRecibir, alFallar, '//search'); else alFallar();
+            };
             const espera = setTimeout(fallar, 8000);
             window[nombre] = (res) => {
                 limpiar();
@@ -5115,7 +5119,7 @@ function getGameDayIdForDate(d) {
                 alRecibir({ data });
             };
             const texto = consulta.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-            s.src = `https://itunes.apple.com/search?term=${encodeURIComponent(texto)}&country=ES&media=music&entity=song&limit=10&callback=${nombre}`;
+            s.src = `https://itunes.apple.com${ruta}?term=${encodeURIComponent(texto)}&country=ES&entity=song&limit=10&callback=${nombre}`;
             s.onerror = fallar;
             document.body.appendChild(s);
         }
