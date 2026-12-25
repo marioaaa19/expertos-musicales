@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prueba iPhone</title></head>
+<body style="font-family:sans-serif;padding:16px;background:#fff;color:#000">
+<button id="b" style="font-size:20px;padding:14px">1. Buscar</button>
+<button id="p" style="font-size:20px;padding:14px" disabled>2. Escuchar</button>
+<pre id="o" style="white-space:pre-wrap"></pre>
+<script>
+const o = document.getElementById('o'), log = t => o.textContent += t + '\n';
+let url = null, n = 0;
+function probar(nombre, ruta, extra) {
+  return new Promise(fin => {
+    const s = document.createElement('script'), cb = 'cb' + (++n);
+    const acabar = t => { clearTimeout(espera); log(nombre + ': ' + t); fin(); };
+    const espera = setTimeout(() => acabar('sin respuesta'), 8000);
+    window[cb] = r => { url = url || (r.results[0] && r.results[0].previewUrl); acabar('OK, ' + r.results.length + ' resultados'); };
+    s.onerror = () => acabar('FALLA');
+    s.src = 'https://itunes.apple.com' + ruta + '?term=queen+bohemian+rhapsody&country=ES' + extra + '&entity=song&limit=3&callback=' + cb;
+    document.body.appendChild(s);
+  });
+}
+document.getElementById('b').onclick = async () => {
+  o.textContent = ''; log(navigator.userAgent);
+  await probar('A (como antes)', '/search', '&media=music');
+  await probar('B (arreglo 1)', '/search', '');
+  await probar('C (arreglo 2)', '//search', '');
+  if (url) { document.getElementById('p').disabled = false; log('Ahora pulsa "2. Escuchar".'); }
+};
+document.getElementById('p').onclick = () => {
+  const a = new Audio(); a.crossOrigin = 'anonymous'; a.src = url;
+  a.play().then(() => log('Audio: SUENA')).catch(e => log('Audio: FALLA, ' + e.name));
+};
+</script></body></html>
